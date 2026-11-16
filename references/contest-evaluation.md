@@ -129,18 +129,6 @@ Do not write a criterion without an evidence chain. For each useful lesson, reco
 
 These cases show why the evaluation rubric is not a generic popularity scale: the same “控制牌堆”“额外回合”“明置牌”机制 can be praised or criticized depending on whether it expresses the biography, creates the intended player desire, survives the strongest line, and remains auditable in the stated format.
 
-## Sample 3 Lessons
-
-第一届**门阀士族补完计划**收录31份投稿：汝南袁氏15份、清河崔氏10份、天水姜氏6份。用户给出的命题指定宗族技名「沽名」「沦佚」「星孤」，效果自拟。两位评委按美观（1分）、创意（2分）、契合度（2分）、游戏性（5分）评分。这里保留这些信息是为了说明校准样本与评分口径，不是复盘赛事名次。
-
-两位评委的平均尺度不同：评委1的美观、创意、契合度、游戏性均分分别为0.50/1、1.21/2、1.15/2、1.69/5；评委2分别为0.84/1、1.06/2、1.27/2、2.17/5。游戏性有一项未填分。按合计分前后各四分位（各7份）比较，单项均分为：美观0.93对0.36、创意1.61对0.64、契合度1.61对0.89、游戏性3.11对1.04。分组依据是这些分项之和，所以这些数据只用于校准同量表内的相对对照，不能证明因果或建立普适门槛、权重。
-
-回溯式文本核验发现，5份投稿未明确写出指定宗族技名，但评语只明确指出其中1份；另有1份未写出指定名称的投稿仍获16.5分合计。此前已读过本表评语和分数，因此这只是回溯式检查，不能作为严格盲评结果。它仍支持一条通用门槛：先独立检查命题与规则合规，再阅读外部评分；总分不能补偿硬性要求未完成。
-
-跨投稿评语反复提供的标准证据是：检查最强重复路线是否越过限制；检查技能实际玩法是否支持人物定位；检查玩家行为是否兑现设计说明；检查自定义状态、动态条件和嵌套结算能否清楚运行。这些准则已写入通用评价锚点。本表的宗族命题与投稿实现仍是来源案例，不是本次吸收的主要交付，也不构成三氏的通用定义。
-
-These conclusions come from one themed contest and are scoped examples, not default definitions of the three clans. Reuse the prompt-validation method and evaluation checks; do not copy a submitted clan effect merely because it ranked highly.
-
 ## Contest Review Format
 
 Lead with findings rather than a single score:

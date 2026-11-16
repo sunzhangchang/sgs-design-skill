@@ -489,16 +489,6 @@
       ]
     },
     {
-      "id": "clan-contest-evidence",
-      "terms": ["门阀士族补完计划", "沦佚", "沽名", "星孤"],
-      "targets": [
-        {
-          "path": "references/contest-evaluation.md",
-          "sections": ["Sample 3 Lessons"]
-        }
-      ]
-    },
-    {
       "id": "score-calibration",
       "terms": ["评分", "评分标准", "评分分布", "分项分数", "评分校准", "相对评价", "横向比较", "赛事结果", "结果集", "结果表格", "评委评分"],
       "targets": [
