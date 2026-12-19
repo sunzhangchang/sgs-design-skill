@@ -4,15 +4,16 @@ Use this reference only when maintaining or debugging local retrieval. Ordinary 
 
 ## Stable Commands
 
-Run from the skill root, or pass `--root` explicitly:
+Run from the skill root, or pass `--root` explicitly (use `python3` if `python` is unavailable on macOS/Linux):
 
-```powershell
+```bash
 python scripts/preflight.py context --task review --stage rules --query "伤害时机与虚拟牌"
 python scripts/preflight.py context --task rules --query "规则问题"
 python scripts/preflight.py context --task fresh-design --stage play --query "太原王氏中流，辅助且有单挑空间"
 python scripts/preflight.py context --task intake --query "吸收新的机制评价资料"
 python scripts/preflight.py lint --text "技能文本" --full-group
 python scripts/preflight.py doctor
+python scripts/preflight.py validate
 python scripts/preflight.py build-index --rebuild
 ```
 
@@ -31,10 +32,12 @@ chunks[] = path / heading / lines / authority / source / reason / truncated / co
 - `scripts/sgs_preflight/index.py`: heading parser, Chinese n-gram tokenizer, temporary SQLite cache, and BM25 retrieval.
 - `scripts/sgs_preflight/routing.py`: task/stage classification, priority merge, budget enforcement, and context output.
 - `scripts/sgs_preflight/linting.py`: deterministic text checks that do not pretend to replace semantic review.
+- `scripts/sgs_preflight/validate.py`: zero-dependency Agent Skills frontmatter, link, and cross-harness portability validator.
 - `scripts/sgs_preflight/cli.py`: stable command and output boundary.
-- `tests/test_preflight.py`: route, budget, cache, and lint regressions.
+- `scripts/install.py`: zero-dependency cross-platform installer for Codex, Antigravity, and DeepSeek Harness.
+- `tests/test_preflight.py`: route, budget, cache, lint, validator, and installer regressions.
 
-The cache is stored under the system temporary directory and keyed by the skill root plus source signature. It is not committed and is rebuilt when a reference or configuration file changes. Concurrent processes share a versioned cache through a short lock; only one process builds each source signature.
+The cache is stored under the system temporary directory (overrideable via `SGS_PREFLIGHT_CACHE_DIR`) and keyed by the skill root plus source signature. It is not committed and is rebuilt when a reference or configuration file changes. Concurrent processes share a versioned cache through a short lock; only one process builds each source signature.
 
 ## Retrieval Priority
 
@@ -55,7 +58,7 @@ When adding a reference:
 2. Add a `documents` entry only when its kind, authority, or tags differ from the default.
 3. Add a deterministic `route` only when missing that reference could change legality or a recurring design decision.
 4. Add task/stage defaults only when every request in that task/stage needs the section.
-5. Run `doctor --rebuild`, the unit tests, the skill validator, and one representative context query.
+5. Run `doctor --rebuild`, `validate`, the unit tests, and one representative context query.
 
 When adding a retrieval backend, preserve the context protocol and priority order. Semantic or local-model retrieval may replace the BM25 supplement, but it must not decide foundational authority. Keep rule routing deterministic and testable.
 

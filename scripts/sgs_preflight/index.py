@@ -93,7 +93,11 @@ def _signature(root: Path, config_path: Path, sources: list[Path]) -> str:
 
 def _cache_path(root: Path, schema_version: int, signature: str) -> Path:
     root_key = hashlib.sha256(str(root.resolve()).casefold().encode("utf-8")).hexdigest()[:16]
-    directory = Path(tempfile.gettempdir()) / "sgs-design-skill" / root_key
+    base_dir = os.environ.get("SGS_PREFLIGHT_CACHE_DIR")
+    if base_dir:
+        directory = Path(base_dir).expanduser() / root_key
+    else:
+        directory = Path(tempfile.gettempdir()) / "sgs-design-skill" / root_key
     directory.mkdir(parents=True, exist_ok=True)
     return directory / f"knowledge-v{schema_version}-{signature[:16]}.sqlite3"
 

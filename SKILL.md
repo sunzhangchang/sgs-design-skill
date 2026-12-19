@@ -24,9 +24,9 @@ description: 设计、评审、改写三国杀自制武将与宗族技能，检�
 
 设计、评审和规则判断以 [规则优先级](references/rules-priority.md) 与相关基础规则为准。设计方法从 [设计选项导航](references/design-heuristics.md) 选择需要的章节；特殊机制查 [机制索引](references/mechanics-index.md)；历史出处查 [来源摘要](references/source-digests.md)。人类可读的导航见 [references/README.md](references/README.md)。
 
-本地 Python 可用时，预检工具可合并当前需要的章节。路径相对本技能目录；从其他目录运行时用脚本绝对路径：
+本地 Python 3 可用时，预检工具可合并当前需要的章节（macOS/Linux 如无 `python` 命令可改用 `python3`）。路径相对本技能目录；从其他目录运行时用脚本绝对路径：
 
-```powershell
+```bash
 python scripts/preflight.py context --task review --stage rules --query "视为使用、装备区、发动时机"
 python scripts/preflight.py context --task rules --query "每回合限一次是否表示发动时机"
 python scripts/preflight.py context --task naming --query "守城武将技能名"
@@ -71,7 +71,7 @@ python scripts/preflight.py context --task naming --query "守城武将技能名
 
 稳定稿可运行机械文字检查；通过不代表规则合法或强度合适：
 
-```powershell
+```bash
 python scripts/preflight.py lint --file draft.txt --full-group
 ```
 

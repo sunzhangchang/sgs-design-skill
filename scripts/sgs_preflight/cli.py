@@ -9,6 +9,7 @@ import time
 from .index import SQLiteKnowledgeIndex, ensure_index, load_config, normalize_text
 from .linting import findings_as_dict, findings_as_markdown, lint_text
 from .routing import VALID_STAGES, VALID_TASKS, build_context, bundle_json
+from .validate import validate_skill, validation_as_markdown
 
 
 def default_root() -> Path:
@@ -205,6 +206,20 @@ def _lint(arguments: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
+def _validate(arguments: argparse.Namespace) -> int:
+    root = Path(arguments.root).resolve()
+    result = validate_skill(root)
+    if arguments.format == "json":
+        sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    else:
+        sys.stdout.write(validation_as_markdown(result))
+    if not result["ok"]:
+        return 1
+    if arguments.strict and result["counts"]["warning"] > 0:
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Deterministic local preflight for the Sanguosha design skill."
@@ -241,6 +256,13 @@ def build_parser() -> argparse.ArgumentParser:
     lint_parser.add_argument("--full-group", action="store_true")
     lint_parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
     lint_parser.set_defaults(handler=_lint)
+
+    validate_parser = subparsers.add_parser(
+        "validate", help="Validate SKILL.md frontmatter, links, and cross-harness portability."
+    )
+    validate_parser.add_argument("--strict", action="store_true", help="Fail on warnings as well as errors.")
+    validate_parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    validate_parser.set_defaults(handler=_validate)
     return parser
 
 
