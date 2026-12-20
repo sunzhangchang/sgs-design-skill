@@ -27,7 +27,7 @@ chunks[] = path / heading / lines / kind / authority / priority / source / reaso
 
 ## Architecture
 
-- `config/preflight.json`: task/stage defaults, document authority, deterministic routes, and retrieval policy.
+- `config/preflight.json`: task/stage defaults, document authority, deterministic `terms`/`patterns` routes, and retrieval policy.
 - `scripts/sgs_preflight/index.py`: heading parser, Chinese n-gram tokenizer, pure in-memory inverted index, and BM25 retrieval.
 - `scripts/sgs_preflight/routing.py`: task/stage classification, priority merge, budget enforcement, and context output.
 - `scripts/sgs_preflight/validate.py`: zero-dependency Agent Skills frontmatter, link, and cross-harness portability validator.
@@ -57,7 +57,7 @@ When adding a reference:
 2. Add a `documents` entry only when its kind, authority, or tags differ from the default.
 3. Add a deterministic `route` only when missing that reference could change legality or a recurring design decision.
 4. Add task/stage defaults only when every request in that task/stage needs the section.
-5. Run `doctor`, `validate`, the unit tests, and one representative context query.
+5. Run `doctor` (checks missing/ambiguous section targets, regex compilation, `exclude_kinds`, and top-level `documents` coverage), `validate`, the unit tests, and one representative context query.
 
 When adding a retrieval backend, preserve the context protocol and priority order. Semantic or local-model retrieval may replace the BM25 supplement, but it must not decide foundational authority. Keep rule routing deterministic and testable.
 

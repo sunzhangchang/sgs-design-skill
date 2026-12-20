@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "defaults": {
-    "max_chars": 12000,
-    "max_chunks": 12,
+    "max_chars": 16000,
+    "max_chunks": 16,
     "search_chunks": 6
   },
   "retrieval": {
@@ -20,7 +20,7 @@
     },
     {
       "task": "naming",
-      "terms": ["称号", "战功名", "技能名", "牌名", "标记名", "命名"]
+      "terms": ["称号", "战功名", "技能名", "牌名", "标记名", "命名", "取名", "起名", "改名"]
     },
     {
       "task": "review",
@@ -46,7 +46,8 @@
     },
     {
       "task": "naming",
-      "terms": ["只取名", "只命名", "只改名", "取几个名"]
+      "terms": ["只取名", "只命名", "只改名", "取几个名", "想几个名", "起几个名", "拟定称号"],
+      "patterns": ["(?:取|想|起)几个.{0,4}名"]
     },
     {
       "task": "review",
@@ -101,7 +102,7 @@
         },
         {
           "path": "references/design-evaluation-framework.md",
-          "sections": ["Closed Loop"]
+          "sections": ["Closed Loop", "Unified Working Sheet"]
         }
       ],
       "exclude_kinds": ["contest", "intake", "provenance", "mechanism", "naming", "maintenance", "evaluation-calibration", "score-method"]
@@ -135,13 +136,13 @@
           "sections": ["Workflow", "Naming Methods", "Checks"]
         }
       ],
-      "exclude_kinds": ["contest", "intake", "provenance", "mechanism", "maintenance", "evaluation-calibration", "score-method"]
+      "exclude_kinds": ["foundational", "framework", "heuristic", "environment", "contest", "intake", "provenance", "mechanism", "mechanism-index", "maintenance", "evaluation-calibration", "score-method"]
     },
     "intake": {
       "required": [
         {
           "path": "references/knowledge-intake.md",
-          "sections": ["Intake Contract", "Intake Steps", "Authority And Conflict Handling", "Validation Checklist"]
+          "sections": ["Intake Contract", "Intake Steps", "Knowledge Classes And Destinations", "Authority And Conflict Handling", "Minimal-Merge Rules", "Validation Checklist"]
         }
       ],
       "exclude_kinds": ["contest", "maintenance"]
@@ -167,9 +168,9 @@
       }
     ],
     "rules": [
-        {
-          "path": "references/rules-priority.md",
-          "sections": ["Mandatory Rule Scan", "Rule-Premise Consistency", "Final Rule Gate"]
+      {
+        "path": "references/rules-priority.md",
+        "sections": ["Mandatory Rule Scan", "Rule-Premise Consistency", "Final Rule Gate"]
       },
       {
         "path": "references/design-heuristics.md",
@@ -183,13 +184,13 @@
       },
       {
         "path": "references/design-rating-calibration.md",
-        "sections": ["Relative Design Anchors"]
+        "sections": ["Relative Design Anchors", "防止把个人偏好当成缺点"]
       }
     ],
     "output": [
-        {
-          "path": "references/rules-priority.md",
-          "sections": ["Rule-Premise Consistency", "Final Rule Gate"]
+      {
+        "path": "references/rules-priority.md",
+        "sections": ["Rule-Premise Consistency", "Final Rule Gate"]
       },
       {
         "path": "references/design-heuristics.md",
@@ -198,6 +199,11 @@
     ]
   },
   "documents": {
+    "references/README.md": {
+      "kind": "maintenance",
+      "authority": 50,
+      "tags": ["参考导航", "目录"]
+    },
     "references/rules-priority.md": {
       "kind": "foundational",
       "authority": 100,
@@ -302,7 +308,7 @@
   "routes": [
     {
       "id": "card-category",
-      "terms": ["基本牌", "锦囊牌", "普通锦囊", "延时锦囊", "装备牌", "武器", "防具", "坐骑", "宝物"],
+      "terms": ["基本牌", "锦囊牌", "普通锦囊", "延时锦囊", "非延时类锦囊牌", "装备牌", "武器", "防具", "坐骑", "宝物"],
       "targets": [
         {
           "path": "references/card-glossary.md",
@@ -311,18 +317,62 @@
       ]
     },
     {
-      "id": "card-operation",
-      "terms": ["使用牌", "使用自己", "打出牌", "重铸", "弃置", "获得牌", "交给", "移动牌", "置入弃牌堆", "扣置", "移出游戏", "失去牌", "失去过", "判定牌", "操作所有", "判定", "交换牌"],
+      "id": "printed-skills",
+      "terms": ["武将牌上的技能", "武将牌的技能", "身份牌", "非游戏牌"],
+      "targets": [
+        {
+          "path": "references/card-glossary.md",
+          "sections": ["Non-Game Card Objects"]
+        }
+      ]
+    },
+    {
+      "id": "card-stacking",
+      "terms": ["叠加", "装备叠加", "不叠加"],
+      "targets": [
+        {
+          "path": "references/card-glossary.md",
+          "sections": ["Stacking And Interaction"]
+        }
+      ]
+    },
+    {
+      "id": "card-op-core",
+      "terms": ["使用牌", "使用自己", "打出牌", "重铸", "置入", "置于", "扣置", "移出游戏", "置入弃牌堆", "移动牌"],
+      "patterns": ["使用.{0,6}(?:牌|【)", "打出.{0,6}(?:牌|【)"],
       "targets": [
         {
           "path": "references/gamecard-operations.md",
-          "sections": ["Movement And Core Operations", "Discard, Give, Gain, And Lose", "Other Operations"]
+          "sections": ["Movement And Core Operations"]
+        }
+      ]
+    },
+    {
+      "id": "card-op-transfer",
+      "terms": ["弃置", "交给", "获得牌", "失去牌", "失去过", "失去手牌", "失去装备区里的牌"],
+      "patterns": ["获得.{0,6}牌", "失去.{0,6}牌"],
+      "targets": [
+        {
+          "path": "references/gamecard-operations.md",
+          "sections": ["Discard, Give, Gain, And Lose"]
+        }
+      ]
+    },
+    {
+      "id": "card-op-other",
+      "terms": ["摸牌", "补至", "代替", "替换", "交换牌", "判定牌", "判定", "操作所有"],
+      "patterns": ["摸.{0,4}张牌"],
+      "targets": [
+        {
+          "path": "references/gamecard-operations.md",
+          "sections": ["Other Operations"]
         }
       ]
     },
     {
       "id": "virtual-transform",
-      "terms": ["虚拟牌", "视为使用", "视为打出", "当作", "转化牌", "复制牌名"],
+      "terms": ["虚拟牌", "视为使用", "视为打出", "当作", "转化牌", "复制牌名", "视为装备着", "视为拥有技能"],
+      "patterns": ["将.{0,12}当(?:作)?【"],
       "targets": [
         {
           "path": "references/gamecard-operations.md",
@@ -332,7 +382,7 @@
     },
     {
       "id": "information-operation",
-      "terms": ["明置手牌", "展示牌", "展示手牌", "观看手牌", "亮出", "暗置手牌", "可见"],
+      "terms": ["明置手牌", "展示牌", "展示手牌", "观看手牌", "亮出", "暗置手牌", "可见", "不可见"],
       "targets": [
         {
           "path": "references/gamecard-operations.md",
@@ -341,6 +391,10 @@
         {
           "path": "references/zone-glossary.md",
           "sections": ["Visibility And Choice"]
+        },
+        {
+          "path": "references/description-glossary.md",
+          "sections": ["Visibility"]
         }
       ]
     },
@@ -356,7 +410,7 @@
     },
     {
       "id": "zone",
-      "terms": ["区域", "手牌区", "装备区", "判定区", "判定牌", "处理区", "弃牌堆", "摸牌堆", "牌堆顶", "牌堆底", "拥有的牌", "角色的牌", "武将牌上", "武将牌旁", "所有者"],
+      "terms": ["区域", "手牌区", "装备区", "判定牌", "处理区", "弃牌堆", "摸牌堆", "牌堆顶", "牌堆底", "拥有的牌", "角色的牌", "武将牌上", "武将牌旁", "所有者", "场上"],
       "targets": [
         {
           "path": "references/zone-glossary.md",
@@ -365,12 +419,67 @@
       ]
     },
     {
+      "id": "judgment-area",
+      "terms": ["判定区", "乐不思蜀", "兵粮寸断", "闪电"],
+      "targets": [
+        {
+          "path": "references/zone-glossary.md",
+          "sections": ["Ownership And “A Character's Cards”", "Judgment-Area Rules"]
+        }
+      ]
+    },
+    {
+      "id": "pile-exhaustion",
+      "terms": ["洗牌", "牌堆耗尽", "牌堆不足", "摸牌堆为空"],
+      "targets": [
+        {
+          "path": "references/zone-glossary.md",
+          "sections": ["Draw-Pile Refill And Exhaustion"]
+        }
+      ]
+    },
+    {
       "id": "value-hp",
-      "terms": ["体力值", "体力上限", "失去体力", "回复体力", "伤害值", "手牌上限"],
+      "terms": ["体力值", "体力上限", "失去体力", "回复体力", "扣减体力", "已受伤", "未受伤"],
+      "patterns": ["(?:失去|回复|扣减).{0,4}点?体力", "回复至.{0,4}点"],
       "targets": [
         {
           "path": "references/value-glossary.md",
-          "sections": ["HP, HP Value, And Maximum HP", "Hand Limit", "Damage Value Base", "Variables And Assignment"]
+          "sections": ["HP, HP Value, And Maximum HP"]
+        },
+        {
+          "path": "references/description-glossary.md",
+          "sections": ["HP Loss, Damage, And Recovery"]
+        }
+      ]
+    },
+    {
+      "id": "value-hand-limit",
+      "terms": ["手牌上限"],
+      "targets": [
+        {
+          "path": "references/value-glossary.md",
+          "sections": ["Hand Limit"]
+        }
+      ]
+    },
+    {
+      "id": "value-damage",
+      "terms": ["伤害值", "伤害值基数"],
+      "targets": [
+        {
+          "path": "references/value-glossary.md",
+          "sections": ["Damage Value Base"]
+        }
+      ]
+    },
+    {
+      "id": "value-variables",
+      "terms": ["X张", "X点", "X名", "为N", "视为N"],
+      "targets": [
+        {
+          "path": "references/value-glossary.md",
+          "sections": ["Variables And Assignment"]
         }
       ]
     },
@@ -396,7 +505,8 @@
     },
     {
       "id": "description-sequence",
-      "terms": ["并", "然后", "依次", "同时"],
+      "terms": ["然后", "依次", "同时", "并/然后"],
+      "patterns": ["并(?!且|非|无须|不|未|给(?:技能|武将|出(?:建议|方案|理由|评估|修改)|这)|说明|解释|评价|评审|检查(?:结算|规则|平衡|合法|描述|文本)|分析|输出|提供|列出|结合|兼顾|生成|设计|改写|修改|命名|取名|总结|整理|核对|对比|附上|参考)"],
       "targets": [
         {
           "path": "references/description-glossary.md",
@@ -415,6 +525,26 @@
       ]
     },
     {
+      "id": "technical-labels",
+      "terms": ["锁定技", "限定技", "觉醒技", "主公技"],
+      "targets": [
+        {
+          "path": "references/description-glossary.md",
+          "sections": ["Technical Labels And Choice"]
+        }
+      ]
+    },
+    {
+      "id": "damage-transfer",
+      "terms": ["转移伤害"],
+      "targets": [
+        {
+          "path": "references/description-glossary.md",
+          "sections": ["Damage Transfer"]
+        }
+      ]
+    },
+    {
       "id": "description-attribution",
       "terms": ["以此法", "令其", "A令B", "伤害来源", "牌的使用者", "目标角色", "技能目标"],
       "targets": [
@@ -426,21 +556,52 @@
     },
     {
       "id": "flow",
-      "terms": ["游戏开始前", "游戏开始时", "游戏结束条件", "起始手牌", "摸牌阶段", "摸牌数", "判定阶段", "出牌阶段限一次", "弃牌阶段", "回合开始", "回合开始前", "回合结束", "回合结束后", "阶段开始", "阶段开始前", "阶段结束", "阶段结束后", "阶段内", "额外回合", "额外阶段", "跳过阶段", "跳过回合", "濒死", "死亡", "杀死"],
+      "terms": ["摸牌阶段", "摸牌数", "判定阶段", "弃牌阶段", "准备阶段", "结束阶段", "阶段开始", "阶段开始前", "阶段结束", "阶段结束后", "阶段内", "额外阶段", "跳过阶段"],
+      "patterns": ["出牌阶段(?!限一次)"],
       "targets": [
         {
           "path": "references/flow-glossary.md",
-          "sections": ["Game Start And End", "Turn Order And Turn Scope", "Phases And Skipping", "Ordinary Phase Procedures", "Dying, Death, And Kills"]
+          "sections": ["Phases And Skipping", "Ordinary Phase Procedures"]
+        }
+      ]
+    },
+    {
+      "id": "flow-turn-setup",
+      "terms": ["游戏开始前", "游戏开始时", "游戏结束条件", "起始手牌", "回合开始", "回合开始前", "回合结束", "回合结束后", "额外回合", "跳过回合", "回合外", "上家", "下家"],
+      "targets": [
+        {
+          "path": "references/flow-glossary.md",
+          "sections": ["Game Start And End", "Turn Order And Turn Scope"]
+        }
+      ]
+    },
+    {
+      "id": "flow-dying-death",
+      "terms": ["濒死", "死亡", "杀死"],
+      "targets": [
+        {
+          "path": "references/flow-glossary.md",
+          "sections": ["Dying, Death, And Kills"]
         }
       ]
     },
     {
       "id": "event-timing",
-      "terms": ["时机", "事件", "结算", "响应", "生效前", "生效后", "造成伤害时", "受到伤害时", "受到伤害后", "指定目标", "成为目标", "插入结算"],
+      "terms": ["时机", "事件", "结算", "响应", "生效前", "生效后", "造成伤害时", "受到伤害时", "受到伤害后", "指定目标", "成为目标", "插入结算", "无效", "抵消", "取消目标"],
       "targets": [
         {
           "path": "references/event-glossary.md",
           "sections": ["Core Terms", "Four Different Interruptions", "Design Checks"]
+        }
+      ]
+    },
+    {
+      "id": "ignore-scope",
+      "terms": ["无视距离", "无视防具"],
+      "targets": [
+        {
+          "path": "references/event-glossary.md",
+          "sections": ["Scope Of Ignoring"]
         }
       ]
     },
@@ -471,10 +632,26 @@
         {
           "path": "references/design-heuristics.md",
           "sections": ["Linkage Patterns"]
-        },
+        }
+      ]
+    },
+    {
+      "id": "locked-skill-design",
+      "terms": ["锁定技"],
+      "targets": [
         {
-          "path": "references/design-evaluation-framework.md",
-          "sections": ["Evaluation Order", "Stress Tests"]
+          "path": "references/design-heuristics.md",
+          "sections": ["Locked Skills"]
+        }
+      ]
+    },
+    {
+      "id": "tabletop-feasibility",
+      "terms": ["面杀", "面对面执行", "桌面负担", "检索牌堆"],
+      "targets": [
+        {
+          "path": "references/design-heuristics.md",
+          "sections": ["Tabletop Feasibility"]
         }
       ]
     },
@@ -525,20 +702,210 @@
         {
           "path": "references/design-heuristics.md",
           "sections": ["Balancing Valves", "Role Shape And Breakpoints"]
-        },
-        {
-          "path": "references/design-evaluation-framework.md",
-          "sections": ["Stress Tests", "Diagnosis And Repair"]
         }
       ]
     },
     {
       "id": "special-mechanism",
-      "terms": ["特殊机制", "特殊牌", "新机制", "机制优先级", "国战机制", "手杀机制", "十周年机制"],
+      "terms": ["特殊机制", "特殊牌", "新机制", "机制优先级", "国战机制", "手杀机制", "十周年机制", "谋攻篇", "蚀心入魔", "江山如故"],
       "targets": [
         {
           "path": "references/mechanics-index.md",
           "sections": ["Progressive Use", "Fast Lookup By Design Need", "Selection Rule"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-mission",
+      "terms": ["使命技", "命运线"],
+      "targets": [
+        {
+          "path": "references/mechanics/concept-basics.md",
+          "sections": ["使命技 / 命运线"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-charge",
+      "terms": ["蓄力技", "计次", "奋武技", "蓄势技", "昂扬技"],
+      "targets": [
+        {
+          "path": "references/mechanics/concept-basics.md",
+          "sections": ["全局计次 / 蓄力技 / 奋武技 / 次数封装 / 轮巡年", "玩点蓄力技 / 数值蓄力"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-mobile",
+      "terms": ["背水"],
+      "targets": [
+        {
+          "path": "references/mechanics/package-index.md",
+          "sections": ["Mechanism Selection", "三国杀移动版"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-switch",
+      "terms": ["转换技"],
+      "targets": [
+        {
+          "path": "references/mechanics/package-index.md",
+          "sections": ["Mechanism Selection", "三国杀：一将成名"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-overseas",
+      "terms": ["施法", "历战"],
+      "targets": [
+        {
+          "path": "references/mechanics/package-index.md",
+          "sections": ["Mechanism Selection", "三国杀海外版"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-hp",
+      "terms": ["护甲", "护盾", "虚血", "残血开局"],
+      "targets": [
+        {
+          "path": "references/mechanics/damage-hp-and-tags.md",
+          "sections": ["残血开局 / 护甲 / 护盾 / 虚血"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-tags",
+      "terms": ["应变", "应变标签"],
+      "targets": [
+        {
+          "path": "references/mechanics/damage-hp-and-tags.md",
+          "sections": ["额外牌面信息 / 应变标签"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-xumou",
+      "terms": ["蓄谋"],
+      "targets": [
+        {
+          "path": "references/mechanics/cards-zones-and-movement.md",
+          "sections": ["判定区/装备区标记牌, 暗置, 蓄谋"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-pindian",
+      "terms": ["拼点", "逐鹿"],
+      "targets": [
+        {
+          "path": "references/mechanics/social-choice-and-identity.md",
+          "sections": ["拼点", "多人拼点 / 逐鹿 / 对抗拼点"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-voting",
+      "terms": ["议事", "谋弈", "锻造"],
+      "targets": [
+        {
+          "path": "references/mechanics/social-choice-and-identity.md",
+          "sections": ["谋弈 / 锻造 / 议事"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-bonds",
+      "terms": ["阵法技", "阵法召唤", "同心", "羁绊", "珠联璧合"],
+      "targets": [
+        {
+          "path": "references/mechanics/concept-basics.md",
+          "sections": ["阵法技 / 君主技 / 宗族技"]
+        },
+        {
+          "path": "references/mechanics/social-choice-and-identity.md",
+          "sections": ["羁绊 / 点名配合 / 珠联璧合 / 宗族羁绊 / 同心", "阵法关系 / 阵法召唤"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-allocation",
+      "terms": ["共计"],
+      "targets": [
+        {
+          "path": "references/mechanics/social-choice-and-identity.md",
+          "sections": ["共计 / 分配"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-cancel",
+      "terms": ["作废", "终止结算", "强制结束阶段", "强制结束回合"],
+      "targets": [
+        {
+          "path": "references/mechanics/resolution-and-control.md",
+          "sections": ["作废", "终止结算", "强制结束阶段/回合"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-abolish",
+      "terms": ["废除"],
+      "targets": [
+        {
+          "path": "references/mechanics/resolution-and-control.md",
+          "sections": ["废除 / 恢复"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-exile",
+      "terms": ["流放", "调离", "隐匿", "易位"],
+      "targets": [
+        {
+          "path": "references/mechanics/resolution-and-control.md",
+          "sections": ["流放 / 调离 / 隐匿 / 易位"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-ren",
+      "terms": ["仁区", "公共区", "标记牌"],
+      "targets": [
+        {
+          "path": "references/mechanics/cards-zones-and-movement.md",
+          "sections": ["标记牌 / 武将牌上牌", "给别人放牌 / 仁区 / 公共区私有资源"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-tasks",
+      "terms": ["公共标记", "协力", "整肃"],
+      "targets": [
+        {
+          "path": "references/mechanics/cards-zones-and-movement.md",
+          "sections": ["公共标记", "整肃 / 协力 / 公共任务"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-extra-deck",
+      "terms": ["额外牌堆", "听用牌堆", "随机检索", "漫卷"],
+      "targets": [
+        {
+          "path": "references/mechanics/cards-zones-and-movement.md",
+          "sections": ["检索 / 漫卷 / 发现 / 荐言", "随机检索 / 听用牌堆 / 额外牌堆"]
+        }
+      ]
+    },
+    {
+      "id": "special-mechanism-movement",
+      "terms": ["赠予", "合纵"],
+      "targets": [
+        {
+          "path": "references/mechanics/cards-zones-and-movement.md",
+          "sections": ["合纵 / 赠予"]
         }
       ]
     }

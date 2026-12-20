@@ -11,8 +11,10 @@ import unicodedata
 
 
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
+FENCE_RE = re.compile(r"^\s*(```+|~~~+)")
 ASCII_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9_+.-]*")
 CJK_RUN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
+MIN_SEARCH_SCORE = 1.5
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,7 @@ class Chunk:
     end_line: int
     kind: str
     authority: int
+    tags: tuple[str, ...]
     content: str
     token_count: int
 
@@ -74,11 +77,25 @@ def _parse_chunks(root: Path, path: Path, config: dict) -> list[dict]:
     relative = path.relative_to(root).as_posix()
     document_meta = _default_document_meta(relative)
     document_meta.update(config.get("documents", {}).get(relative, {}))
-    tags = " ".join(document_meta.get("tags", []))
+    tags = tuple(str(tag) for tag in document_meta.get("tags", []))
 
     lines = path.read_text(encoding="utf-8").splitlines()
     boundaries: list[tuple[int, int, str]] = []
+    in_fence = False
+    fence_marker = ""
     for index, line in enumerate(lines):
+        fence_match = FENCE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)[0]
+            if not in_fence:
+                in_fence = True
+                fence_marker = marker
+            elif marker == fence_marker:
+                in_fence = False
+                fence_marker = ""
+            continue
+        if in_fence:
+            continue
         match = HEADING_RE.match(line)
         if match:
             boundaries.append((index, len(match.group(1)), match.group(2)))
@@ -96,7 +113,7 @@ def _parse_chunks(root: Path, path: Path, config: dict) -> list[dict]:
         content = "\n".join(lines[start:end]).strip()
         if not content:
             continue
-        token_counts = Counter(tokenize(f"{heading}\n{tags}\n{content}"))
+        token_counts = Counter(tokenize(f"{heading}\n{content}"))
         chunks.append(
             {
                 "path": relative,
@@ -106,6 +123,7 @@ def _parse_chunks(root: Path, path: Path, config: dict) -> list[dict]:
                 "end_line": end,
                 "kind": str(document_meta.get("kind", "reference")),
                 "authority": int(document_meta.get("authority", 40)),
+                "tags": tags,
                 "content": content,
                 "token_counts": token_counts,
                 "token_count": max(1, sum(token_counts.values())),
@@ -141,12 +159,19 @@ class KnowledgeIndex:
         if not sections:
             return list(chunks)
 
-        normalized_sections = [normalize_text(section) for section in sections]
-        return [
-            chunk
-            for chunk in chunks
-            if any(section in normalize_text(chunk.heading) for section in normalized_sections)
-        ]
+        non_h1 = [chunk for chunk in chunks if chunk.level > 1]
+        matched_ids: set[int] = set()
+        for raw_section in sections:
+            section = normalize_text(raw_section)
+            candidates = [c for c in non_h1 if normalize_text(c.heading) == section]
+            if not candidates:
+                candidates = [c for c in non_h1 if section in normalize_text(c.heading)]
+            if not candidates:
+                candidates = [c for c in chunks if normalize_text(c.heading) == section]
+            if not candidates:
+                candidates = [c for c in chunks if section in normalize_text(c.heading)]
+            matched_ids.update(c.chunk_id for c in candidates)
+        return [chunk for chunk in chunks if chunk.chunk_id in matched_ids]
 
     def all_headings(self, path: str) -> list[str]:
         return [chunk.heading for chunk in self.chunks_for_target(path)]
@@ -188,18 +213,33 @@ class KnowledgeIndex:
 
         normalized_query = normalize_text(query)
         query_cjk_terms = [term for term in CJK_RUN_RE.findall(normalized_query) if len(term) >= 2]
-        for chunk_id in scores:
+        is_short_query = len(query_counts) <= 3
+        min_score = 0.8 if is_short_query else MIN_SEARCH_SCORE
+
+        if is_short_query:
+            for chunk in self.chunks:
+                if chunk.kind in excluded_kinds or chunk.level <= 1:
+                    continue
+                if any(normalize_text(tag) == normalized_query for tag in chunk.tags):
+                    scores.setdefault(chunk.chunk_id, 0.75)
+
+        filtered_scores: dict[int, float] = {}
+        for chunk_id, base_score in scores.items():
             chunk = self._chunks_by_id[chunk_id]
             heading = normalize_text(chunk.heading)
             heading_boost = sum(1.2 for term in query_cjk_terms if term in heading)
-            authority_boost = max(0, chunk.authority - 40) / 100.0
-            scores[chunk_id] += heading_boost + authority_boost
+            tag_boost = sum(0.35 for tag in chunk.tags if normalize_text(tag) in normalized_query)
+            combined = base_score + heading_boost + tag_boost
+            if combined < min_score:
+                continue
+            authority_factor = 1.0 + max(0, chunk.authority - 40) / 400.0
+            filtered_scores[chunk_id] = combined * authority_factor
 
         ranked = sorted(
-            scores,
-            key=lambda cid: (-scores[cid], self._chunks_by_id[cid].path, self._chunks_by_id[cid].start_line),
+            filtered_scores,
+            key=lambda cid: (-filtered_scores[cid], self._chunks_by_id[cid].path, self._chunks_by_id[cid].start_line),
         )
-        return [SearchHit(self._chunks_by_id[cid], scores[cid]) for cid in ranked[:limit]]
+        return [SearchHit(self._chunks_by_id[cid], filtered_scores[cid]) for cid in ranked[:limit]]
 
 
 def load_index(root: Path, config: dict) -> KnowledgeIndex:
@@ -220,6 +260,7 @@ def load_index(root: Path, config: dict) -> KnowledgeIndex:
                 end_line=parsed["end_line"],
                 kind=parsed["kind"],
                 authority=parsed["authority"],
+                tags=parsed["tags"],
                 content=parsed["content"],
                 token_count=parsed["token_count"],
             )

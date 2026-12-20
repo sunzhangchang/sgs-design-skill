@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 import time
 
@@ -78,28 +79,74 @@ def _doctor(arguments: argparse.Namespace) -> int:
     for route_id in duplicates:
         findings.append({"severity": "error", "message": f"duplicate route id: {route_id}"})
 
+    known_kinds = {"mechanism", "reference"} | {
+        str(meta.get("kind", "reference")) for meta in config.get("documents", {}).values()
+    }
     for path in config.get("documents", {}):
         if not (root / path).exists():
             findings.append({"severity": "error", "message": f"document metadata references missing file: {path}"})
 
+    for ref_file in sorted((root / "references").glob("*.md")):
+        rel = ref_file.relative_to(root).as_posix()
+        if rel not in config.get("documents", {}):
+            findings.append(
+                {"severity": "error", "message": f"top-level reference missing from documents metadata: {rel}"}
+            )
+
     known_tasks = set(config.get("tasks", {}))
-    for classifier in [*config.get("classifiers", []), *config.get("intent_classifiers", [])]:
-        task = str(classifier.get("task", ""))
-        if task not in known_tasks:
-            findings.append({"severity": "error", "message": f"classifier references unknown task: {task}"})
+    for task_name, task_config in config.get("tasks", {}).items():
+        for kind in task_config.get("exclude_kinds", []):
+            if kind not in known_kinds:
+                findings.append(
+                    {"severity": "error", "message": f"task {task_name} excludes unknown kind: {kind}"}
+                )
+
+    for group_name, specs in (
+        ("classifiers", config.get("classifiers", [])),
+        ("intent_classifiers", config.get("intent_classifiers", [])),
+    ):
+        for classifier in specs:
+            task = str(classifier.get("task", ""))
+            if task not in known_tasks:
+                findings.append({"severity": "error", "message": f"classifier references unknown task: {task}"})
+            for pattern in classifier.get("patterns", []):
+                try:
+                    re.compile(normalize_text(str(pattern)))
+                except re.error as exc:
+                    findings.append(
+                        {"severity": "error", "message": f"{group_name} ({task}) invalid regex {pattern!r}: {exc}"}
+                    )
 
     known_stages = set(config.get("stages", {}))
     for classifier in config.get("stage_classifiers", []):
         stage = str(classifier.get("stage", ""))
         if stage not in known_stages:
             findings.append({"severity": "error", "message": f"classifier references unknown stage: {stage}"})
+        for pattern in classifier.get("patterns", []):
+            try:
+                re.compile(normalize_text(str(pattern)))
+            except re.error as exc:
+                findings.append(
+                    {"severity": "error", "message": f"stage_classifiers ({stage}) invalid regex {pattern!r}: {exc}"}
+                )
 
     for route in config.get("routes", []):
         route_id = str(route.get("id", ""))
-        if not route_id or not route.get("terms") or not route.get("targets"):
+        has_matcher = bool(route.get("terms")) or bool(route.get("patterns"))
+        if not route_id or not has_matcher or not route.get("targets"):
             findings.append(
-                {"severity": "error", "message": f"route requires id, terms, and targets: {route_id or '<empty>'}"}
+                {
+                    "severity": "error",
+                    "message": f"route requires id, terms/patterns, and targets: {route_id or '<empty>'}",
+                }
             )
+        for pattern in route.get("patterns", []):
+            try:
+                re.compile(normalize_text(str(pattern)))
+            except re.error as exc:
+                findings.append(
+                    {"severity": "error", "message": f"route {route_id} invalid regex {pattern!r}: {exc}"}
+                )
         for task in route.get("tasks", []):
             if task not in known_tasks:
                 findings.append(
@@ -111,15 +158,21 @@ def _doctor(arguments: argparse.Namespace) -> int:
         if not absolute.exists():
             findings.append({"severity": "error", "message": f"{owner} references missing file: {path}"})
             continue
-        headings = index.all_headings(path)
-        normalized_headings = [normalize_text(heading) for heading in headings]
         for section in sections:
-            normalized_section = normalize_text(str(section))
-            if not any(normalized_section in heading for heading in normalized_headings):
+            matched = index.chunks_for_target(path, [str(section)])
+            if not matched:
                 findings.append(
                     {
                         "severity": "error",
                         "message": f"{owner} references missing section: {path}#{section}",
+                    }
+                )
+            elif len(matched) > 1:
+                headings_list = ", ".join(chunk.heading for chunk in matched)
+                findings.append(
+                    {
+                        "severity": "error",
+                        "message": f"{owner} section '{path}#{section}' matched multiple sections: {headings_list}",
                     }
                 )
 

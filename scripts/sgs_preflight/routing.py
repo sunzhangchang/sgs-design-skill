@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import re
 from typing import Any
 
 from .index import Chunk, KnowledgeIndex, normalize_text
@@ -110,19 +111,34 @@ class ContextBundle:
         return "\n".join(lines).rstrip() + "\n"
 
 
-def _matches_terms(query: str, terms: list[str]) -> bool:
+def _match_lengths(query: str, terms: list[str], patterns: list[str] | None = None) -> list[int]:
     normalized_query = normalize_text(query)
-    return any(normalize_text(term) in normalized_query for term in terms)
+    lengths = [
+        len(normalize_text(str(term)))
+        for term in terms
+        if term and normalize_text(str(term)) in normalized_query
+    ]
+    for pattern in patterns or []:
+        if not pattern:
+            continue
+        match = re.search(normalize_text(str(pattern)), normalized_query)
+        if match:
+            lengths.append(max(1, len(match.group(0))))
+    return lengths
+
+
+def _matches_spec(query: str, spec: dict[str, Any]) -> bool:
+    return bool(_match_lengths(query, spec.get("terms", []), spec.get("patterns", [])))
 
 
 def classify_task(query: str, config: dict, requested: str) -> str:
     if requested != "auto":
         return requested
     for classifier in config.get("intent_classifiers", []):
-        if _matches_terms(query, classifier.get("terms", [])):
+        if _matches_spec(query, classifier):
             return str(classifier["task"])
     for classifier in config.get("classifiers", []):
-        if _matches_terms(query, classifier.get("terms", [])):
+        if _matches_spec(query, classifier):
             return str(classifier["task"])
     return "fresh-design"
 
@@ -131,7 +147,7 @@ def classify_stage(query: str, task: str, config: dict, requested: str) -> str:
     if requested != "auto":
         return requested
     for classifier in config.get("stage_classifiers", []):
-        if _matches_terms(query, classifier.get("terms", [])):
+        if _matches_spec(query, classifier):
             return str(classifier["stage"])
     if task in {"review", "contest"}:
         return "evaluation"
@@ -209,18 +225,17 @@ def build_context(
                 config.get("documents", {}).get(str(target["path"]), {}).get("kind", "reference")
                 for target in route.get("targets", [])
             }
-            if not kinds.intersection({"foundational", "environment"}) and route.get("id") != "special-mechanism":
+            route_id_candidate = str(route.get("id", ""))
+            if not kinds.intersection({"foundational", "environment"}) and not route_id_candidate.startswith(
+                "special-mechanism"
+            ):
                 continue
-        if not _matches_terms(query, route.get("terms", [])):
+        matched_lengths = _match_lengths(query, route.get("terms", []), route.get("patterns", []))
+        if not matched_lengths:
             continue
         route_id = str(route["id"])
         matched_routes.append(route_id)
-        matched_term_lengths = [
-            len(normalize_text(str(term)))
-            for term in route.get("terms", [])
-            if normalize_text(str(term)) in normalize_text(query)
-        ]
-        specificity_bonus = max(matched_term_lengths, default=0) * 0.1
+        specificity_bonus = max(matched_lengths, default=0) * 0.1
         _add_targets(
             selections,
             index,

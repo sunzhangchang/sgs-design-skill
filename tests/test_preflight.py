@@ -6,6 +6,7 @@ from io import StringIO
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 
@@ -30,8 +31,8 @@ class PreflightTestCase(unittest.TestCase):
         query: str,
         task: str,
         stage: str = "auto",
-        max_chars: int = 12000,
-        max_chunks: int = 12,
+        max_chars: int = 16000,
+        max_chunks: int = 16,
     ):
         return build_context(
             config=self.config,
@@ -284,6 +285,175 @@ class PreflightTestCase(unittest.TestCase):
             indices = list(executor.map(open_index, range(8)))
         self.assertTrue(all(index.chunk_count == indices[0].chunk_count for index in indices))
         self.assertGreater(indices[0].chunk_count, 0)
+
+    def test_meta_conjunction_bing_does_not_false_trigger_sequence_route(self) -> None:
+        design_bundle = self.context(
+            "为王济设计武将技能，兼顾联动和平衡，并给技能命名",
+            "fresh-design",
+        )
+        review_bundle = self.context(
+            "评审这套技能的强度与人物契合，给出修改建议并说明理由，并给出修改方案",
+            "review",
+            "evaluation",
+        )
+        skill_clauses = [
+            "出牌阶段限一次，你可以弃置一张牌并摸两张牌。",
+            "弃置其余牌并保留一张",
+            "摸两张牌并给出一张",
+            "观看手牌并处理",
+            "展示手牌并检查点数",
+            "弃置一张牌并比较点数",
+        ]
+        self.assertNotIn("description-sequence", design_bundle.matched_routes)
+        self.assertNotIn("description-sequence", review_bundle.matched_routes)
+        for clause in skill_clauses:
+            skill_bundle = self.context(clause, "review", "rules")
+            self.assertIn("description-sequence", skill_bundle.matched_routes, clause)
+
+    def test_quantifier_patterns_match_virtual_transform_and_hp_recovery(self) -> None:
+        bundle = self.context(
+            "出牌阶段限一次，你可以将一张红色手牌当【杀】使用，并回复1点体力。",
+            "review",
+            "rules",
+        )
+        keys = self.keys(bundle)
+        self.assertIn("virtual-transform", bundle.matched_routes)
+        self.assertIn("value-hp", bundle.matched_routes)
+        self.assertIn("description-sequence", bundle.matched_routes)
+        self.assertIn(("references/gamecard-operations.md", "将牌当A牌操作"), keys)
+        self.assertIn(("references/value-glossary.md", "HP, HP Value, And Maximum HP"), keys)
+        self.assertIn(("references/description-glossary.md", "HP Loss, Damage, And Recovery"), keys)
+
+    def test_review_of_ordinary_skill_keeps_evaluation_stage_and_anti_bias_guard(self) -> None:
+        bundle = self.context(
+            "评审这套技能：出牌阶段限一次，你可以弃置一张牌并令一名其他角色摸两张牌。",
+            "review",
+        )
+        keys = self.keys(bundle)
+        self.assertEqual([], bundle.omitted)
+        self.assertIn(("references/design-evaluation-framework.md", "Evaluation Order"), keys)
+        self.assertIn(("references/design-rating-calibration.md", "Relative Design Anchors"), keys)
+        self.assertIn(("references/design-rating-calibration.md", "防止把个人偏好当成缺点"), keys)
+        self.assertNotIn(("references/flow-glossary.md", "Dying, Death, And Kills"), keys)
+
+    def test_naming_task_excludes_foundational_noise(self) -> None:
+        bundle = self.context("给这个守城武将取几个技能名和称号", "auto", "auto")
+        self.assertEqual("naming", bundle.task)
+        self.assertTrue(bundle.selections)
+        self.assertTrue(
+            all(item.chunk.path == "references/naming-titles.md" for item in bundle.selections)
+        )
+
+    def test_named_special_mechanics_route_to_focused_slices(self) -> None:
+        bundle = self.context("设计一个带护甲和拼点的使命技武将", "fresh-design", "play")
+        keys = self.keys(bundle)
+        self.assertIn("special-mechanism-hp", bundle.matched_routes)
+        self.assertIn("special-mechanism-pindian", bundle.matched_routes)
+        self.assertIn("special-mechanism-mission", bundle.matched_routes)
+        self.assertIn(
+            ("references/mechanics/damage-hp-and-tags.md", "残血开局 / 护甲 / 护盾 / 虚血"),
+            keys,
+        )
+        self.assertNotIn(
+            ("references/mechanics/damage-hp-and-tags.md", "额外牌面信息 / 应变标签"),
+            keys,
+        )
+        self.assertIn(
+            ("references/mechanics/social-choice-and-identity.md", "拼点"),
+            keys,
+        )
+        self.assertIn(
+            ("references/mechanics/concept-basics.md", "使命技 / 命运线"),
+            keys,
+        )
+        by_key = {(item.chunk.path, item.chunk.heading): item.chunk.content for item in bundle.selections}
+        self.assertIn("护甲", by_key[("references/mechanics/damage-hp-and-tags.md", "残血开局 / 护甲 / 护盾 / 虚血")])
+        self.assertIn("拼点", by_key[("references/mechanics/social-choice-and-identity.md", "拼点")])
+        self.assertIn("使命技", by_key[("references/mechanics/concept-basics.md", "使命技 / 命运线")])
+
+    def test_fenced_code_headings_ignored_by_indexer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir()
+            (root / "references").mkdir()
+            (root / "config" / "preflight.json").write_text(
+                json.dumps({"documents": {}, "tasks": {}, "stages": {}, "routes": []}),
+                encoding="utf-8",
+            )
+            (root / "references" / "sample.md").write_text(
+                "# Sample Doc\n\n"
+                "## Real Section\n\n"
+                "```bash\n"
+                "# Not A Heading\n"
+                "## Also Not A Heading\n"
+                "```\n\n"
+                "Body text.\n",
+                encoding="utf-8",
+            )
+            cfg = load_config(root)
+            idx = load_index(root, cfg)
+            headings = idx.all_headings("references/sample.md")
+            self.assertEqual(["Sample Doc", "Real Section"], headings)
+
+    def test_doctor_rejects_bad_regex_and_unknown_exclude_kind(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir()
+            (root / "references").mkdir()
+            (root / "references" / "doc.md").write_text(
+                "# Doc\n\n## Sec\n\nText.\n", encoding="utf-8"
+            )
+            (root / "config" / "preflight.json").write_text(
+                json.dumps(
+                    {
+                        "documents": {
+                            "references/doc.md": {"kind": "foundational", "authority": 90, "tags": []}
+                        },
+                        "tasks": {
+                            "rules": {"required": [], "exclude_kinds": ["nonexistent-kind"]}
+                        },
+                        "stages": {},
+                        "routes": [
+                            {
+                                "id": "bad-regex",
+                                "patterns": ["[unclosed"],
+                                "targets": [{"path": "references/doc.md", "sections": ["Sec"]}],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output = StringIO()
+            with redirect_stdout(output):
+                rc = cli_main(["--root", str(root), "doctor", "--format", "json"])
+            self.assertEqual(1, rc)
+            payload = json.loads(output.getvalue())
+            messages = "\n".join(item["message"] for item in payload["findings"])
+            self.assertIn("unknown kind", messages)
+            self.assertIn("invalid regex", messages)
+
+    def test_judgment_area_and_short_glossary_terms_preserve_recall(self) -> None:
+        judgment_bundle = self.context("判定区里的牌算角色的牌吗？", "rules")
+        judgment_keys = self.keys(judgment_bundle)
+        self.assertIn("judgment-area", judgment_bundle.matched_routes)
+        self.assertIn(("references/zone-glossary.md", "Judgment-Area Rules"), judgment_keys)
+        self.assertIn(("references/zone-glossary.md", "Ownership And “A Character's Cards”"), judgment_keys)
+
+        herocard_bundle = self.context("武将牌", "rules")
+        self.assertTrue(
+            any(item.chunk.path == "references/herocard-operations.md" for item in herocard_bundle.selections)
+        )
+
+        trick_bundle = self.context("锦囊", "rules")
+        self.assertTrue(
+            any(item.chunk.path == "references/card-glossary.md" for item in trick_bundle.selections)
+        )
+
+        ordinary_design = self.context("这个武将适合三血还是四血？", "fresh-design")
+        self.assertFalse(
+            any(item.chunk.path == "references/herocard-operations.md" for item in ordinary_design.selections)
+        )
 
 
 if __name__ == "__main__":

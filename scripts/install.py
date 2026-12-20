@@ -448,12 +448,12 @@ def inspect_status(source: Path, targets: list[InstallTarget]) -> dict[str, Any]
             entry["status"] = "linked"
             entry["link_kind"] = "junction"
             entry["link_target"] = _link_target(dest)
-            entry["valid"] = (dest / "SKILL.md").exists()
+            entry["valid"] = (dest / "SKILL.md").exists() and validate_skill(dest)["ok"]
         elif dest.is_symlink():
             entry["status"] = "linked"
             entry["link_kind"] = "symlink"
             entry["link_target"] = _link_target(dest)
-            entry["valid"] = (dest / "SKILL.md").exists()
+            entry["valid"] = (dest / "SKILL.md").exists() and validate_skill(dest)["ok"]
         elif dest.is_dir() and (dest / "SKILL.md").exists():
             entry["status"] = "copied"
             entry["valid"] = validate_skill(dest)["ok"]
