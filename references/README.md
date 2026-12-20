@@ -53,4 +53,4 @@ These files distill the reviewed `gltjk.com` rules pages and identity-mode mater
 
 ## Local Preflight
 
-- [local-preflight.md](local-preflight.md): commands, output protocol, retrieval priority, cache behavior, extension procedure, and backend boundaries. Read only for maintenance or debugging.
+- [local-preflight.md](local-preflight.md): commands, output protocol, retrieval priority, in-memory behavior, extension procedure, and backend boundaries. Read only for maintenance or debugging.

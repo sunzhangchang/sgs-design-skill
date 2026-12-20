@@ -6,8 +6,7 @@ from pathlib import Path
 import sys
 import time
 
-from .index import SQLiteKnowledgeIndex, ensure_index, load_config, normalize_text
-from .linting import findings_as_dict, findings_as_markdown, lint_text
+from .index import load_config, load_index, normalize_text
 from .routing import VALID_STAGES, VALID_TASKS, build_context, bundle_json
 from .validate import validate_skill, validation_as_markdown
 
@@ -33,51 +32,23 @@ def _context(arguments: argparse.Namespace) -> int:
     if not query:
         raise SystemExit("context requires --query, --query-file, or stdin")
 
-    state = ensure_index(root, config, rebuild=arguments.rebuild)
-    index = SQLiteKnowledgeIndex(state.database)
+    index = load_index(root, config)
     defaults = config.get("defaults", {})
     bundle = build_context(
-        root=root,
         config=config,
         index=index,
         query=query,
         requested_task=arguments.task,
         requested_stage=arguments.stage,
         max_chars=arguments.max_chars or int(defaults.get("max_chars", 12000)),
-        max_chunks=arguments.max_chunks or int(defaults.get("max_chunks", 10)),
+        max_chunks=arguments.max_chunks or int(defaults.get("max_chunks", 12)),
         search_chunks=arguments.search_chunks or int(defaults.get("search_chunks", 6)),
-        index_rebuilt=state.rebuilt,
-        index_elapsed_ms=state.elapsed_ms,
     )
 
     if arguments.format == "json":
         sys.stdout.write(bundle_json(bundle, include_content=not arguments.plan_only))
     else:
         sys.stdout.write(bundle.as_markdown(plan_only=arguments.plan_only))
-    return 0
-
-
-def _build_index(arguments: argparse.Namespace) -> int:
-    root = Path(arguments.root).resolve()
-    config = load_config(root)
-    state = ensure_index(root, config, rebuild=arguments.rebuild)
-    result = {
-        "protocol_version": 1,
-        "database": str(state.database),
-        "rebuilt": state.rebuilt,
-        "chunk_count": state.chunk_count,
-        "elapsed_ms": round(state.elapsed_ms, 3),
-    }
-    if arguments.format == "json":
-        sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-    else:
-        sys.stdout.write(
-            "# Sanguosha Knowledge Index\n\n"
-            f"- Database: `{state.database}`\n"
-            f"- State: `{'rebuilt' if state.rebuilt else 'cached'}`\n"
-            f"- Chunks: `{state.chunk_count}`\n"
-            f"- Elapsed: `{state.elapsed_ms:.1f} ms`\n"
-        )
     return 0
 
 
@@ -99,8 +70,7 @@ def _doctor(arguments: argparse.Namespace) -> int:
     started = time.perf_counter()
     root = Path(arguments.root).resolve()
     config = load_config(root)
-    state = ensure_index(root, config, rebuild=arguments.rebuild)
-    index = SQLiteKnowledgeIndex(state.database)
+    index = load_index(root, config)
     findings: list[dict[str, str]] = []
 
     route_ids = [str(route.get("id", "")) for route in config.get("routes", [])]
@@ -158,9 +128,9 @@ def _doctor(arguments: argparse.Namespace) -> int:
         "protocol_version": 1,
         "ok": error_count == 0,
         "index": {
-            "rebuilt": state.rebuilt,
-            "chunks": state.chunk_count,
-            "elapsed_ms": round(state.elapsed_ms, 3),
+            "mode": "memory",
+            "chunks": index.chunk_count,
+            "elapsed_ms": round(index.elapsed_ms, 3),
         },
         "checked_targets": len(_target_specs(config)),
         "checked_documents": len(config.get("documents", {})),
@@ -175,7 +145,7 @@ def _doctor(arguments: argparse.Namespace) -> int:
             "# Sanguosha Preflight Doctor",
             "",
             f"- Result: `{'pass' if result['ok'] else 'fail'}`",
-            f"- Indexed chunks: `{state.chunk_count}`",
+            f"- Indexed chunks: `{index.chunk_count}`",
             f"- Checked targets: `{result['checked_targets']}`",
             f"- Checked documents: `{result['checked_documents']}`",
             f"- Elapsed: `{result['elapsed_ms']:.1f} ms`",
@@ -184,25 +154,6 @@ def _doctor(arguments: argparse.Namespace) -> int:
             lines.extend(["", "## Findings", ""])
             lines.extend(f"- **{item['severity'].upper()}**: {item['message']}" for item in findings)
         sys.stdout.write("\n".join(lines).rstrip() + "\n")
-    return 0 if result["ok"] else 1
-
-
-def _lint(arguments: argparse.Namespace) -> int:
-    if arguments.file:
-        text = Path(arguments.file).read_text(encoding="utf-8")
-    elif arguments.text is not None:
-        text = arguments.text
-    elif not sys.stdin.isatty():
-        text = sys.stdin.read()
-    else:
-        raise SystemExit("lint requires --text, --file, or stdin")
-
-    findings = lint_text(text, full_group=arguments.full_group)
-    result = findings_as_dict(findings)
-    if arguments.format == "json":
-        sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-    else:
-        sys.stdout.write(findings_as_markdown(findings))
     return 0 if result["ok"] else 1
 
 
@@ -222,7 +173,7 @@ def _validate(arguments: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Deterministic local preflight for the Sanguosha design skill."
+        description="Deterministic in-memory local preflight for the Sanguosha design skill."
     )
     parser.add_argument("--root", default=str(default_root()), help="Skill root directory.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -236,26 +187,12 @@ def build_parser() -> argparse.ArgumentParser:
     context_parser.add_argument("--max-chunks", type=int)
     context_parser.add_argument("--search-chunks", type=int)
     context_parser.add_argument("--plan-only", action="store_true")
-    context_parser.add_argument("--rebuild", action="store_true")
     context_parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
     context_parser.set_defaults(handler=_context)
 
-    index_parser = subparsers.add_parser("build-index", help="Build or inspect the local cache.")
-    index_parser.add_argument("--rebuild", action="store_true")
-    index_parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
-    index_parser.set_defaults(handler=_build_index)
-
     doctor_parser = subparsers.add_parser("doctor", help="Validate routes and indexed sections.")
-    doctor_parser.add_argument("--rebuild", action="store_true")
     doctor_parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
     doctor_parser.set_defaults(handler=_doctor)
-
-    lint_parser = subparsers.add_parser("lint", help="Run deterministic skill-text checks.")
-    lint_parser.add_argument("--text")
-    lint_parser.add_argument("--file")
-    lint_parser.add_argument("--full-group", action="store_true")
-    lint_parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
-    lint_parser.set_defaults(handler=_lint)
 
     validate_parser = subparsers.add_parser(
         "validate", help="Validate SKILL.md frontmatter, links, and cross-harness portability."

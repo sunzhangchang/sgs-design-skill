@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
-from pathlib import Path
 from typing import Any
 
-from .index import Chunk, SQLiteKnowledgeIndex, normalize_text
+from .index import Chunk, KnowledgeIndex, normalize_text
 
 
 VALID_TASKS = {"auto", "fresh-design", "review", "contest", "rules", "naming", "intake"}
@@ -27,7 +26,7 @@ class ContextBundle:
     query: str
     selections: list[Selection]
     matched_routes: list[str]
-    index_rebuilt: bool
+    index_chunks: int
     index_elapsed_ms: float
     total_chars: int
     omitted: list[dict[str, Any]]
@@ -40,7 +39,8 @@ class ContextBundle:
             "query": self.query,
             "matched_routes": self.matched_routes,
             "index": {
-                "rebuilt": self.index_rebuilt,
+                "mode": "memory",
+                "chunks": self.index_chunks,
                 "elapsed_ms": round(self.index_elapsed_ms, 3),
             },
             "total_chars": self.total_chars,
@@ -59,7 +59,7 @@ class ContextBundle:
                     "priority": round(selection.priority, 3),
                     "source": selection.source,
                     "reason": selection.reason,
-                    "truncated": "[preflight context truncated" in selection.chunk.content,
+                    "truncated": False,
                     **({"content": selection.chunk.content} if include_content else {}),
                 }
                 for selection in self.selections
@@ -74,7 +74,7 @@ class ContextBundle:
             f"- Stage: `{self.stage}`",
             f"- Matched routes: `{', '.join(self.matched_routes) or 'none'}`",
             f"- Context characters: `{self.total_chars}`",
-            f"- Index: `{'rebuilt' if self.index_rebuilt else 'cached'}` ({self.index_elapsed_ms:.1f} ms)",
+            f"- Index: `memory` ({self.index_chunks} chunks, {self.index_elapsed_ms:.1f} ms)",
             "",
             "## Route Plan",
             "",
@@ -142,7 +142,7 @@ def classify_stage(query: str, task: str, config: dict, requested: str) -> str:
 
 def _add_targets(
     selections: dict[int, Selection],
-    index: SQLiteKnowledgeIndex,
+    index: KnowledgeIndex,
     targets: list[dict],
     priority: float,
     source: str,
@@ -170,17 +170,14 @@ def _add_targets(
 
 
 def build_context(
-    root: Path,
     config: dict,
-    index: SQLiteKnowledgeIndex,
+    index: KnowledgeIndex,
     query: str,
     requested_task: str,
     requested_stage: str,
     max_chars: int,
     max_chunks: int,
     search_chunks: int,
-    index_rebuilt: bool,
-    index_elapsed_ms: float,
 ) -> ContextBundle:
     task = classify_task(query, config, requested_task)
     stage = classify_stage(query, task, config, requested_stage)
@@ -274,29 +271,30 @@ def build_context(
     total_chars = 0
     for selection in ordered:
         required = selection.source in {"core", "route"}
-        if len(chosen) >= max_chunks and not required:
-            omitted.append(
-                {
-                    "path": selection.chunk.path,
-                    "heading": selection.chunk.heading,
-                    "lines": [selection.chunk.start_line, selection.chunk.end_line],
-                    "source": selection.source,
-                    "cause": "chunk_limit",
-                }
-            )
-            continue
         content_size = len(selection.chunk.content)
-        if total_chars + content_size > max_chars:
-            omitted.append(
-                {
-                    "path": selection.chunk.path,
-                    "heading": selection.chunk.heading,
-                    "lines": [selection.chunk.start_line, selection.chunk.end_line],
-                    "source": selection.source,
-                    "cause": "character_budget",
-                }
-            )
-            continue
+        if not required:
+            if len(chosen) >= max_chunks:
+                omitted.append(
+                    {
+                        "path": selection.chunk.path,
+                        "heading": selection.chunk.heading,
+                        "lines": [selection.chunk.start_line, selection.chunk.end_line],
+                        "source": selection.source,
+                        "cause": "chunk_limit",
+                    }
+                )
+                continue
+            if total_chars + content_size > max_chars:
+                omitted.append(
+                    {
+                        "path": selection.chunk.path,
+                        "heading": selection.chunk.heading,
+                        "lines": [selection.chunk.start_line, selection.chunk.end_line],
+                        "source": selection.source,
+                        "cause": "character_budget",
+                    }
+                )
+                continue
         chosen.append(selection)
         total_chars += content_size
 
@@ -306,8 +304,8 @@ def build_context(
         query=query,
         selections=chosen,
         matched_routes=matched_routes,
-        index_rebuilt=index_rebuilt,
-        index_elapsed_ms=index_elapsed_ms,
+        index_chunks=index.chunk_count,
+        index_elapsed_ms=index.elapsed_ms,
         total_chars=total_chars,
         omitted=omitted,
     )

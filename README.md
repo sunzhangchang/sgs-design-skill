@@ -4,7 +4,7 @@
 
 遵循开放 [Agent Skills](https://agentskills.io/) 规范，兼容 **OpenAI Codex**、**Google Antigravity** 与 **DeepSeek Harness (`dsh`)**。
 
-- **零第三方依赖**：核心参考文档可直接按需阅读；可选的本地检索与检查工具（`scripts/preflight.py`）仅依赖 Python 3 标准库。
+- **零第三方依赖**：核心参考文档可直接按需阅读；可选的本地预检检索与校验工具（`scripts/preflight.py`）仅依赖 Python 3 标准库，纯内存运行，不写磁盘缓存。
 - **单技能根目录结构**：仓库根目录即完整 skill，支持 `npx skills` 远程安装、内置跨平台脚本安装或直接软链。
 
 ## 快速安装
@@ -97,14 +97,14 @@ python scripts/install.py uninstall --target all
 # 校验 SKILL.md frontmatter、相对链接、软链安全与 agents/openai.yaml
 python scripts/preflight.py validate --strict
 
-# 校验预检路由与知识索引
-python scripts/preflight.py doctor --rebuild
+# 校验预检路由与章节引用
+python scripts/preflight.py doctor
 
 # 运行单元测试
 python -m unittest discover -s tests -v
 ```
 
-本地预检索引缓存默认写入系统临时目录；若所在沙箱限制临时目录写入，可通过环境变量 `SGS_PREFLIGHT_CACHE_DIR` 指定自定义缓存目录。
+本地预检在运行时纯内存解析 `references/` 并完成路由检索，不写入临时文件或锁文件，适合严格沙箱与跨平台分发环境。
 
 ## 仓库结构
 
@@ -114,7 +114,7 @@ sanguosha-general-designer/
 ├── agents/openai.yaml  # Codex 界面元数据（其余平台自动忽略）[运行时]
 ├── config/             # 预检路由与权威层级配置 [运行时]
 ├── references/         # 规则术语、设计评价、机制与命名参考库 [运行时]
-├── scripts/            # 本地预检检索、文本检查、规范校验与安装脚本 [运行时]
+├── scripts/            # 本地预检检索、规范校验与安装脚本 [运行时]
 ├── tests/              # 单元测试 [仅开发]
 └── README.md           # 安装与维护说明 [仅开发]
 ```

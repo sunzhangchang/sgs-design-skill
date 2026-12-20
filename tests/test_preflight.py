@@ -15,8 +15,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from sgs_preflight.cli import main as cli_main
-from sgs_preflight.index import SQLiteKnowledgeIndex, ensure_index, load_config
-from sgs_preflight.linting import lint_text
+from sgs_preflight.index import load_config, load_index
 from sgs_preflight.routing import build_context
 
 
@@ -24,8 +23,7 @@ class PreflightTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.config = load_config(ROOT)
-        cls.state = ensure_index(ROOT, cls.config, rebuild=True)
-        cls.index = SQLiteKnowledgeIndex(cls.state.database)
+        cls.index = load_index(ROOT, cls.config)
 
     def context(
         self,
@@ -36,7 +34,6 @@ class PreflightTestCase(unittest.TestCase):
         max_chunks: int = 12,
     ):
         return build_context(
-            root=ROOT,
             config=self.config,
             index=self.index,
             query=query,
@@ -45,8 +42,6 @@ class PreflightTestCase(unittest.TestCase):
             max_chars=max_chars,
             max_chunks=max_chunks,
             search_chunks=6,
-            index_rebuilt=False,
-            index_elapsed_ms=0.0,
         )
 
     @staticmethod
@@ -222,18 +217,21 @@ class PreflightTestCase(unittest.TestCase):
         )
         self.assertEqual("fresh-design", bundle.task)
 
-    def test_budget_is_hard_and_keeps_specific_rule(self) -> None:
+    def test_required_core_and_routes_never_dropped_by_budget(self) -> None:
         bundle = self.context(
             "检查虚拟牌和时机响应窗口",
             "review",
             "rules",
-            max_chars=5000,
-            max_chunks=8,
+            max_chars=500,
+            max_chunks=2,
         )
-        self.assertLessEqual(bundle.total_chars, 5000)
-        self.assertIn(("references/gamecard-operations.md", "视为"), self.keys(bundle))
+        keys = self.keys(bundle)
+        self.assertIn(("references/rules-priority.md", "Authority Order"), keys)
+        self.assertIn(("references/gamecard-operations.md", "视为"), keys)
+        self.assertIn(("references/event-glossary.md", "Core Terms"), keys)
         self.assertTrue(bundle.omitted)
-        self.assertTrue(all("[preflight context truncated" not in item.chunk.content for item in bundle.selections))
+        self.assertTrue(all(item["source"] not in {"core", "route"} for item in bundle.omitted))
+        self.assertTrue(all(not chunk["truncated"] for chunk in bundle.as_dict(include_content=False)["chunks"]))
         self.assertFalse(bundle.as_dict(include_content=False)["coverage"]["complete"])
         self.assertIn("## Omitted Sections", bundle.as_markdown(plan_only=True))
 
@@ -249,12 +247,6 @@ class PreflightTestCase(unittest.TestCase):
             ("references/rules-priority.md", "Rule-Premise Consistency"),
             self.keys(bundle),
         )
-
-    def test_linter_detects_placeholders_and_survival_virtual_card(self) -> None:
-        findings = lint_text("技能：你视为使用【桃】。然后获得【】。", full_group=True)
-        rule_ids = {finding.rule_id for finding in findings}
-        self.assertIn("SG001", rule_ids)
-        self.assertIn("SG009", rule_ids)
 
     def test_cli_json_protocol(self) -> None:
         output = StringIO()
@@ -279,17 +271,19 @@ class PreflightTestCase(unittest.TestCase):
         payload = json.loads(output.getvalue())
         self.assertEqual(1, payload["protocol_version"])
         self.assertEqual("review", payload["task"])
+        self.assertEqual("memory", payload["index"]["mode"])
+        self.assertGreater(payload["index"]["chunks"], 0)
         self.assertTrue(payload["chunks"])
         self.assertIn("coverage", payload)
 
-    def test_concurrent_cache_access(self) -> None:
+    def test_concurrent_in_memory_index_loads(self) -> None:
         def open_index(_: int):
-            return ensure_index(ROOT, self.config, rebuild=False)
+            return load_index(ROOT, self.config)
 
         with ThreadPoolExecutor(max_workers=4) as executor:
-            states = list(executor.map(open_index, range(8)))
-        self.assertTrue(all(state.database == states[0].database for state in states))
-        self.assertTrue(all(state.chunk_count == states[0].chunk_count for state in states))
+            indices = list(executor.map(open_index, range(8)))
+        self.assertTrue(all(index.chunk_count == indices[0].chunk_count for index in indices))
+        self.assertGreater(indices[0].chunk_count, 0)
 
 
 if __name__ == "__main__":

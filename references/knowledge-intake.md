@@ -31,7 +31,7 @@ Preserve source material after intake. Do not delete a retained page or file unl
 11. **Promote transferable lessons**: move general criteria into `design-evaluation-framework.md`, `design-rating-calibration.md`, or the matching design heuristic so ordinary design and review can use them. Keep clan-, mode-, prompt-, and package-specific findings plus score distributions in the contest/mechanism reference. Preserve the sample and the criterion-to-evidence trace.
 12. **Merge and route**: update the closest references once. Ensure promoted standards load during the ordinary task stage where they affect decisions; keep detailed source evidence on its scoped route. Add a new file only when no existing file has the right responsibility or the target would become too large to load selectively.
 13. **Record provenance**: add or update one concise entry in `source-digests.md` with source, title/identity, knowledge class, target reference, and the main reusable lesson.
-14. **Validate**: check structure, links, contradictions, routing, and affected workflows. Run `python scripts/preflight.py doctor --rebuild`, `python scripts/preflight.py validate`, and the unit tests (`python -m unittest discover -s tests`). Test representative ordinary and source-specific queries.
+14. **Validate**: check structure, links, contradictions, routing, and affected workflows. Run `python scripts/preflight.py doctor`, `python scripts/preflight.py validate`, and the unit tests (`python -m unittest discover -s tests`). Test representative ordinary and source-specific queries.
 15. **Commit**: inspect the diff and commit only intended files locally. If the user requested review first, stop before the merge or commit.
 
 ## Knowledge Classes And Destinations

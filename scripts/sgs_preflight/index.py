@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
-import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import re
-import sqlite3
-import tempfile
 import time
 import unicodedata
 
@@ -37,14 +33,6 @@ class Chunk:
 class SearchHit:
     chunk: Chunk
     score: float
-
-
-@dataclass(frozen=True)
-class IndexState:
-    database: Path
-    rebuilt: bool
-    chunk_count: int
-    elapsed_ms: float
 
 
 def normalize_text(value: str) -> str:
@@ -80,26 +68,6 @@ def _default_document_meta(relative_path: str) -> dict:
 
 def _source_files(root: Path) -> list[Path]:
     return sorted((root / "references").rglob("*.md"))
-
-
-def _signature(root: Path, config_path: Path, sources: list[Path]) -> str:
-    records: list[tuple[str, int, int]] = []
-    for path in [config_path, *sources]:
-        stat = path.stat()
-        records.append((path.relative_to(root).as_posix(), stat.st_mtime_ns, stat.st_size))
-    encoded = json.dumps(records, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _cache_path(root: Path, schema_version: int, signature: str) -> Path:
-    root_key = hashlib.sha256(str(root.resolve()).casefold().encode("utf-8")).hexdigest()[:16]
-    base_dir = os.environ.get("SGS_PREFLIGHT_CACHE_DIR")
-    if base_dir:
-        directory = Path(base_dir).expanduser() / root_key
-    else:
-        directory = Path(tempfile.gettempdir()) / "sgs-design-skill" / root_key
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory / f"knowledge-v{schema_version}-{signature[:16]}.sqlite3"
 
 
 def _parse_chunks(root: Path, path: Path, config: dict) -> list[dict]:
@@ -146,203 +114,32 @@ def _parse_chunks(root: Path, path: Path, config: dict) -> list[dict]:
     return chunks
 
 
-def _initialize_database(path: Path) -> sqlite3.Connection:
-    connection = sqlite3.connect(path)
-    connection.executescript(
-        """
-        PRAGMA journal_mode = OFF;
-        PRAGMA synchronous = OFF;
-        PRAGMA temp_store = MEMORY;
-        CREATE TABLE meta (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
-        );
-        CREATE TABLE chunks (
-            id INTEGER PRIMARY KEY,
-            path TEXT NOT NULL,
-            heading TEXT NOT NULL,
-            level INTEGER NOT NULL,
-            start_line INTEGER NOT NULL,
-            end_line INTEGER NOT NULL,
-            kind TEXT NOT NULL,
-            authority INTEGER NOT NULL,
-            content TEXT NOT NULL,
-            token_count INTEGER NOT NULL
-        );
-        CREATE TABLE postings (
-            token TEXT NOT NULL,
-            chunk_id INTEGER NOT NULL,
-            term_frequency INTEGER NOT NULL,
-            PRIMARY KEY (token, chunk_id)
-        ) WITHOUT ROWID;
-        CREATE TABLE terms (
-            token TEXT PRIMARY KEY,
-            document_frequency INTEGER NOT NULL
-        ) WITHOUT ROWID;
-        CREATE INDEX chunks_path_heading ON chunks(path, heading);
-        CREATE INDEX chunks_kind ON chunks(kind);
-        """
-    )
-    return connection
-
-
-def _read_meta(path: Path, key: str) -> str | None:
-    if not path.exists():
-        return None
-    try:
-        with sqlite3.connect(path) as connection:
-            row = connection.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
-            return str(row[0]) if row else None
-    except sqlite3.DatabaseError:
-        return None
-
-
-def ensure_index(root: Path, config: dict, rebuild: bool = False) -> IndexState:
-    started = time.perf_counter()
-    sources = _source_files(root)
-    config_path = root / "config" / "preflight.json"
-    signature = _signature(root, config_path, sources)
-    database = _cache_path(root, int(config.get("schema_version", 1)), signature)
-    initial_database_mtime = database.stat().st_mtime_ns if database.exists() else None
-
-    if not rebuild and _read_meta(database, "signature") == signature:
-        chunk_count = int(_read_meta(database, "chunk_count") or 0)
-        return IndexState(database, False, chunk_count, (time.perf_counter() - started) * 1000)
-
-    lock_path = database.with_suffix(database.suffix + ".lock")
-    lock_handle: int | None = None
-    wait_deadline = time.monotonic() + 15.0
-    while lock_handle is None:
-        try:
-            lock_handle = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(lock_handle, str(os.getpid()).encode("ascii"))
-        except FileExistsError:
-            if _read_meta(database, "signature") == signature:
-                chunk_count = int(_read_meta(database, "chunk_count") or 0)
-                return IndexState(database, False, chunk_count, (time.perf_counter() - started) * 1000)
-            if time.monotonic() >= wait_deadline:
-                try:
-                    if time.time() - lock_path.stat().st_mtime > 30:
-                        lock_path.unlink(missing_ok=True)
-                        continue
-                except OSError:
-                    pass
-                raise TimeoutError(f"timed out waiting for preflight index lock: {lock_path}")
-            time.sleep(0.05)
-
-    temporary = database.with_name(f"{database.name}.{os.getpid()}.tmp")
-    temporary.unlink(missing_ok=True)
-    try:
-        current_valid = _read_meta(database, "signature") == signature
-        current_mtime = database.stat().st_mtime_ns if database.exists() else None
-        if current_valid and (not rebuild or current_mtime != initial_database_mtime):
-            chunk_count = int(_read_meta(database, "chunk_count") or 0)
-            return IndexState(database, False, chunk_count, (time.perf_counter() - started) * 1000)
-
-        connection = _initialize_database(temporary)
-        document_frequencies: Counter[str] = Counter()
-        chunk_id = 0
-        try:
-            for source in sources:
-                for parsed in _parse_chunks(root, source, config):
-                    chunk_id += 1
-                    connection.execute(
-                        """
-                        INSERT INTO chunks(
-                            id, path, heading, level, start_line, end_line,
-                            kind, authority, content, token_count
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            chunk_id,
-                            parsed["path"],
-                            parsed["heading"],
-                            parsed["level"],
-                            parsed["start_line"],
-                            parsed["end_line"],
-                            parsed["kind"],
-                            parsed["authority"],
-                            parsed["content"],
-                            parsed["token_count"],
-                        ),
-                    )
-                    token_counts: Counter[str] = parsed["token_counts"]
-                    connection.executemany(
-                        "INSERT INTO postings(token, chunk_id, term_frequency) VALUES (?, ?, ?)",
-                        ((token, chunk_id, frequency) for token, frequency in token_counts.items()),
-                    )
-                    document_frequencies.update(token_counts.keys())
-
-            connection.executemany(
-                "INSERT INTO terms(token, document_frequency) VALUES (?, ?)",
-                document_frequencies.items(),
-            )
-            average_length = connection.execute("SELECT AVG(token_count) FROM chunks").fetchone()[0] or 1.0
-            meta = {
-                "signature": signature,
-                "chunk_count": str(chunk_id),
-                "average_length": str(float(average_length)),
-                "schema_version": str(config.get("schema_version", 1)),
-            }
-            connection.executemany("INSERT INTO meta(key, value) VALUES (?, ?)", meta.items())
-            connection.commit()
-        finally:
-            connection.close()
-
-        if _read_meta(database, "signature") == signature:
-            temporary.unlink(missing_ok=True)
-        else:
-            os.replace(temporary, database)
-
-        old_databases = sorted(
-            database.parent.glob("knowledge-v*.sqlite3"),
-            key=lambda path: path.stat().st_mtime_ns,
-            reverse=True,
+class KnowledgeIndex:
+    def __init__(
+        self,
+        chunks: list[Chunk],
+        postings: dict[str, list[tuple[int, int]]],
+        elapsed_ms: float,
+    ) -> None:
+        self.chunks = chunks
+        self.elapsed_ms = elapsed_ms
+        self._chunks_by_id = {chunk.chunk_id: chunk for chunk in chunks}
+        self._by_path: dict[str, list[Chunk]] = defaultdict(list)
+        for chunk in chunks:
+            self._by_path[chunk.path].append(chunk)
+        self._postings = postings
+        self._average_length = (
+            sum(chunk.token_count for chunk in chunks) / len(chunks) if chunks else 1.0
         )
-        for stale in old_databases[3:]:
-            try:
-                stale.unlink()
-            except OSError:
-                pass
-    finally:
-        temporary.unlink(missing_ok=True)
-        if lock_handle is not None:
-            os.close(lock_handle)
-        lock_path.unlink(missing_ok=True)
 
-    return IndexState(database, True, chunk_id, (time.perf_counter() - started) * 1000)
-
-
-def _row_to_chunk(row: sqlite3.Row) -> Chunk:
-    return Chunk(
-        chunk_id=int(row["id"]),
-        path=str(row["path"]),
-        heading=str(row["heading"]),
-        level=int(row["level"]),
-        start_line=int(row["start_line"]),
-        end_line=int(row["end_line"]),
-        kind=str(row["kind"]),
-        authority=int(row["authority"]),
-        content=str(row["content"]),
-        token_count=int(row["token_count"]),
-    )
-
-
-class SQLiteKnowledgeIndex:
-    def __init__(self, database: Path):
-        self.database = database
+    @property
+    def chunk_count(self) -> int:
+        return len(self.chunks)
 
     def chunks_for_target(self, path: str, sections: list[str] | None = None) -> list[Chunk]:
-        with sqlite3.connect(self.database) as connection:
-            connection.row_factory = sqlite3.Row
-            rows = connection.execute(
-                "SELECT * FROM chunks WHERE path = ? ORDER BY start_line",
-                (path,),
-            ).fetchall()
-
-        chunks = [_row_to_chunk(row) for row in rows]
+        chunks = self._by_path.get(path, [])
         if not sections:
-            return chunks
+            return list(chunks)
 
         normalized_sections = [normalize_text(section) for section in sections]
         return [
@@ -361,63 +158,74 @@ class SQLiteKnowledgeIndex:
         excluded_kinds: set[str] | None = None,
     ) -> list[SearchHit]:
         query_counts = Counter(tokenize(query))
-        if not query_counts:
+        if not query_counts or not self.chunks:
             return []
 
-        tokens = list(query_counts)
-        placeholders = ",".join("?" for _ in tokens)
         excluded_kinds = excluded_kinds or set()
-
-        with sqlite3.connect(self.database) as connection:
-            connection.row_factory = sqlite3.Row
-            total_chunks = int(connection.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
-            average_length = float(
-                connection.execute("SELECT value FROM meta WHERE key = 'average_length'").fetchone()[0]
-            )
-            rows = connection.execute(
-                f"""
-                SELECT p.token, p.chunk_id, p.term_frequency,
-                       t.document_frequency, c.*
-                FROM postings p
-                JOIN terms t ON t.token = p.token
-                JOIN chunks c ON c.id = p.chunk_id
-                WHERE p.token IN ({placeholders})
-                """,
-                tokens,
-            ).fetchall()
-
+        total_chunks = len(self.chunks)
         scores: dict[int, float] = {}
-        chunks: dict[int, Chunk] = {}
         k1 = 1.2
         b = 0.75
-        for row in rows:
-            chunk = _row_to_chunk(row)
-            if chunk.kind in excluded_kinds:
+
+        for token, query_freq in query_counts.items():
+            posting_list = self._postings.get(token)
+            if not posting_list:
                 continue
-            token = str(row["token"])
-            frequency = int(row["term_frequency"])
-            document_frequency = int(row["document_frequency"])
+            document_frequency = len(posting_list)
             inverse_frequency = math.log(
                 1.0 + (total_chunks - document_frequency + 0.5) / (document_frequency + 0.5)
             )
-            denominator = frequency + k1 * (
-                1.0 - b + b * chunk.token_count / max(1.0, average_length)
-            )
-            contribution = inverse_frequency * (frequency * (k1 + 1.0) / denominator)
-            contribution *= 1.0 + 0.08 * max(0, query_counts[token] - 1)
-            scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + contribution
-            chunks[chunk.chunk_id] = chunk
+            query_weight = 1.0 + 0.08 * max(0, query_freq - 1)
+            for chunk_id, term_frequency in posting_list:
+                chunk = self._chunks_by_id[chunk_id]
+                if chunk.kind in excluded_kinds:
+                    continue
+                denominator = term_frequency + k1 * (
+                    1.0 - b + b * chunk.token_count / max(1.0, self._average_length)
+                )
+                contribution = inverse_frequency * (term_frequency * (k1 + 1.0) / denominator)
+                scores[chunk_id] = scores.get(chunk_id, 0.0) + contribution * query_weight
 
         normalized_query = normalize_text(query)
-        for chunk_id, chunk in chunks.items():
+        query_cjk_terms = [term for term in CJK_RUN_RE.findall(normalized_query) if len(term) >= 2]
+        for chunk_id in scores:
+            chunk = self._chunks_by_id[chunk_id]
             heading = normalize_text(chunk.heading)
-            heading_boost = sum(
-                1.2
-                for term in CJK_RUN_RE.findall(normalized_query)
-                if len(term) >= 2 and term in heading
-            )
+            heading_boost = sum(1.2 for term in query_cjk_terms if term in heading)
             authority_boost = max(0, chunk.authority - 40) / 100.0
             scores[chunk_id] += heading_boost + authority_boost
 
-        ranked = sorted(scores, key=lambda item: (-scores[item], chunks[item].path, chunks[item].start_line))
-        return [SearchHit(chunks[chunk_id], scores[chunk_id]) for chunk_id in ranked[:limit]]
+        ranked = sorted(
+            scores,
+            key=lambda cid: (-scores[cid], self._chunks_by_id[cid].path, self._chunks_by_id[cid].start_line),
+        )
+        return [SearchHit(self._chunks_by_id[cid], scores[cid]) for cid in ranked[:limit]]
+
+
+def load_index(root: Path, config: dict) -> KnowledgeIndex:
+    started = time.perf_counter()
+    chunks: list[Chunk] = []
+    postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    chunk_id = 0
+
+    for source in _source_files(root):
+        for parsed in _parse_chunks(root, source, config):
+            chunk_id += 1
+            chunk = Chunk(
+                chunk_id=chunk_id,
+                path=parsed["path"],
+                heading=parsed["heading"],
+                level=parsed["level"],
+                start_line=parsed["start_line"],
+                end_line=parsed["end_line"],
+                kind=parsed["kind"],
+                authority=parsed["authority"],
+                content=parsed["content"],
+                token_count=parsed["token_count"],
+            )
+            chunks.append(chunk)
+            for token, frequency in parsed["token_counts"].items():
+                postings[token].append((chunk_id, frequency))
+
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    return KnowledgeIndex(chunks=chunks, postings=dict(postings), elapsed_ms=elapsed_ms)
